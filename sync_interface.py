@@ -32,7 +32,7 @@ class InterfaceSyncManager:
         
     def load_config_json(self) -> Dict:
         """config.json 파일 로드"""
-        print(f"📂 {self.json_path} 파일 로드 중...")
+        print(f" {self.json_path} 파일 로드 중...")
         with open(self.json_path, "r", encoding="utf-8") as f:
             self.config_data = json.load(f)
         print(f"✅ config.json 로드 완료")
@@ -46,13 +46,13 @@ class InterfaceSyncManager:
         # H_로 시작하는 키만 추출
         request_section = self.config_data.get("request", {})
         request_codes = set([k for k in request_section.keys() if k.startswith("H_")])
-        print(f"📋 기존 등록된 인터페이스: {len(request_codes)}개")
+        print(f" 기존 등록된 인터페이스: {len(request_codes)}개")
         print(f"   예시: {list(sorted(request_codes))[:5]}")
         return request_codes
     
     def get_excel_h_codes(self) -> List[str]:
         """엑셀 파일의 H코드 시트 목록 추출"""
-        print(f"\n📊 {self.excel_path} 파일 분석 중...")
+        print(f"\n {self.excel_path} 파일 분석 중...")
         self.excel_file = pd.ExcelFile(self.excel_path)
         
         # H-로 시작하는 시트만 필터링 (H-14(구) 같은 것은 제외)
@@ -85,12 +85,12 @@ class InterfaceSyncManager:
     def select_interfaces(self, new_interfaces: List[str]) -> List[str]:
         """사용자가 추가할 인터페이스 선택"""
         if not new_interfaces:
-            print("\n⚠️  추가 가능한 신규 인터페이스가 없습니다.")
+            print("\n⚠️ 추가 가능한 신규 인터페이스가 없습니다.")
             return []
         
         print("\n" + "="*60)
-        print("📝 추가할 인터페이스를 선택하세요")
-        print("="*60)
+        print("추가할 인터페이스 선택")
+        print()
         
         # 인터페이스 목록 번호와 함께 출력
         print("\n신규 인터페이스 목록:")
@@ -130,7 +130,7 @@ class InterfaceSyncManager:
                     end_idx = int(end)
                     selected.extend(new_interfaces[start_idx:end_idx])
                 except (ValueError, IndexError) as e:
-                    print(f"⚠️  잘못된 범위: {part}")
+                    print(f"⚠️ 잘못된 범위: {part}")
                     continue
             # 숫자 선택
             elif part.isdigit():
@@ -138,14 +138,14 @@ class InterfaceSyncManager:
                 if 0 <= idx < len(new_interfaces):
                     selected.append(new_interfaces[idx])
                 else:
-                    print(f"⚠️  잘못된 번호: {part}")
+                    print(f"⚠️ 잘못된 번호: {part}")
             # H-코드로 직접 입력
             elif part.startswith('H-') or part.startswith('H_'):
                 h_code = part.replace('_', '-')
                 if h_code in new_interfaces:
                     selected.append(h_code)
                 else:
-                    print(f"⚠️  존재하지 않는 인터페이스: {part}")
+                    print(f"⚠️ 존재하지 않는 인터페이스: {part}")
         
         # 중복 제거
         selected = list(dict.fromkeys(selected))
@@ -159,27 +159,27 @@ class InterfaceSyncManager:
     
     def parse_excel_sheet(self, sheet_name: str) -> Tuple[Dict, Dict]:
         """엑셀 시트에서 Request/Response 구조 파싱"""
-        print(f"\n🔍 {sheet_name} 시트 파싱 중...")
+        print(f"\n {sheet_name} 시트 파싱 중...")
         
         try:
             df = pd.read_excel(self.excel_file, sheet_name=sheet_name, header=None)
             
-            # 인터페이스목록 시트에서 URL 가져오기
-            url_path = self._get_url_from_interface_list(sheet_name)
+            # 인터페이스목록 시트에서 URL과 연계방식(methodType) 가져오기
+            url_path, method_type = self._get_interface_info_from_list(sheet_name)
             
             # 요청(Request) 및 응답(Response) 섹션 찾기
-            request_data = self._parse_request_section(df, sheet_name, url_path)
+            request_data = self._parse_request_section(df, sheet_name, url_path, method_type)
             response_data = self._parse_response_section(df, sheet_name)
             
-            print(f"✅ {sheet_name} 파싱 완료")
+            print(f"{sheet_name} 파싱 완료")
             return request_data, response_data
             
         except Exception as e:
             print(f"❌ {sheet_name} 파싱 실패: {e}")
             return None, None
     
-    def _get_url_from_interface_list(self, sheet_name: str) -> str:
-        """인터페이스목록 시트에서 URL 가져오기"""
+    def _get_interface_info_from_list(self, sheet_name: str) -> Tuple[str, str]:
+        """인터페이스목록 시트에서 URL과 연계방식(methodType) 가져오기"""
         try:
             # 인터페이스목록 시트 읽기
             df_list = pd.read_excel(self.excel_file, sheet_name='인터페이스목록', header=None)
@@ -188,22 +188,33 @@ class InterfaceSyncManager:
             for idx, row in df_list.iterrows():
                 if pd.notna(row.iloc[2]) and str(row.iloc[2]).strip() == sheet_name:
                     # E열(index 4)에서 URL 가져오기
+                    url = f"/api/dfd/v1/{sheet_name.lower().replace('-', '_')}"  # 기본값
+                    method_type = "GET"  # 기본값
+                    
                     if pd.notna(row.iloc[4]):
                         url = str(row.iloc[4]).strip()
                         # {baseURL} 제거
                         url = url.replace('{baseURL}', '')
-                        print(f"   📍 URL: {url}")
-                        return url
+                    
+                    # D열(index 3)에서 연계방식 가져오기
+                    if pd.notna(row.iloc[3]):
+                        method = str(row.iloc[3]).strip().upper()
+                        if method in ['GET', 'POST', 'PUT', 'DELETE', 'PATCH']:
+                            method_type = method
+                    
+                    print(f"    URL: {url}")
+                    print(f"    Method: {method_type}")
+                    return url, method_type
         except Exception as e:
-            print(f"   ⚠️  URL 조회 실패: {e}")
+            print(f"   ⚠️ 인터페이스 정보 조회 실패: {e}")
         
         # 실패시 기본값 반환
-        return f"/api/dfd/v1/{sheet_name.lower().replace('-', '_')}"
+        return f"/api/dfd/v1/{sheet_name.lower().replace('-', '_')}", "GET"
     
-    def _parse_request_section(self, df: pd.DataFrame, sheet_name: str, url_path: str = None) -> Dict:
+    def _parse_request_section(self, df: pd.DataFrame, sheet_name: str, url_path: str = None, method_type: str = "GET") -> Dict:
         """요청(Request) 섹션 파싱"""
         request_structure = {
-            "methodType": "GET",  # 기본값
+            "methodType": method_type,
             "subPath": url_path if url_path else f"/api/dfd/v1/{sheet_name.lower().replace('-', '_')}",
             "parameter": {}
         }
@@ -217,7 +228,7 @@ class InterfaceSyncManager:
                 break
         
         if request_row_idx is None:
-            print(f"   ⚠️  요청 섹션을 찾을 수 없습니다. 기본 구조 사용")
+            print(f"   ⚠️ 요청 섹션을 찾을 수 없습니다. 기본 구조 사용")
             return request_structure
         
         # methodType과 subPath 찾기
@@ -246,7 +257,7 @@ class InterfaceSyncManager:
                 break
         
         if header_row is None:
-            print(f"   ⚠️  요청 파라미터 테이블 헤더를 찾을 수 없습니다.")
+            print(f"   ⚠️ 요청 파라미터 테이블 헤더를 찾을 수 없습니다.")
             return request_structure
         
         # 헤더 구조 파악 (어느 컬럼에 무엇이 있는지)
@@ -262,9 +273,10 @@ class InterfaceSyncManager:
         for i, cell in enumerate(header_row_data):
             if pd.notna(cell):
                 cell_str = str(cell).strip()
-                if '구분' in cell_str:
+                # 첫 번째로 발견된 것만 사용 (구분자 등 제외)
+                if col_gubun is None and cell_str == '구분':
                     col_gubun = i
-                elif '데이터' in cell_str or '타입' in cell_str:
+                elif col_type is None and ('데이터' in cell_str or '타입' in cell_str):
                     col_type = i
         
         # 다음 행에서 한글명/영문명 찾기
@@ -272,13 +284,17 @@ class InterfaceSyncManager:
             for i, cell in enumerate(next_row_data):
                 if pd.notna(cell):
                     cell_str = str(cell).strip()
-                    if '한글명' in cell_str:
+                    if col_field_kor is None and '한글명' in cell_str:
                         col_field_kor = i
-                    elif '영문명' in cell_str:
+                    elif col_field_eng is None and '영문명' in cell_str:
                         col_field_eng = i
         
         # 파라미터 데이터 파싱 시작 (헤더 다음다음 행부터)
         start_row = header_row + 2
+        
+        # 계층 구조를 추적하는 스택: [(depth, field_name, parent_ref)]
+        parent_stack = []
+        base_depth = col_field_eng  # 기본 depth (최상위 필드의 컬럼 위치)
         
         for idx in range(start_row, min(len(df), start_row + 100)):
             row = df.iloc[idx]
@@ -287,32 +303,41 @@ class InterfaceSyncManager:
             if row.isna().all():
                 continue
             
-            # "응답" 섹션 시작이면 중단
-            row_str = ' '.join([str(cell) for cell in row if pd.notna(cell)])
-            if '응답' in row_str and 'Response' in row_str:
-                break
-            
             # 구분이 "Param"인 행만 처리
+            gubun = None
             if col_gubun is not None and pd.notna(row.iloc[col_gubun]):
                 gubun = str(row.iloc[col_gubun]).strip()
                 if gubun != 'Param':
                     continue
             
-            # 영문명 추출 (여러 컬럼 시도)
+            # "응답" 섹션 시작이면 중단 (구분이 Param이 아닌 경우만)
+            if not gubun or gubun != 'Param':
+                row_str = ' '.join([str(cell) for cell in row if pd.notna(cell)])
+                if '응답' in row_str and 'Response' in row_str:
+                    break
+            
+            # 영문명이 어느 컬럼에 있는지 찾기 (depth 결정)
             param_name = None
-            if col_field_eng is not None and pd.notna(row.iloc[col_field_eng]):
-                param_name = str(row.iloc[col_field_eng]).strip()
+            param_depth = None
             
-            # 영문명을 못 찾았으면 다른 컬럼에서 찾기
-            if not param_name:
-                for i in range(len(row)):
-                    if pd.notna(row.iloc[i]):
-                        cell_val = str(row.iloc[i]).strip()
-                        if re.match(r'^[a-zA-Z_][a-zA-Z0-9_]*$', cell_val) and len(cell_val) > 2:
-                            param_name = cell_val
-                            break
+            # 여러 컬럼을 순회하며 영문명 찾기
+            for i in range(base_depth, min(10, len(row))):
+                if pd.notna(row.iloc[i]):
+                    candidate = str(row.iloc[i]).strip()
+                    if re.match(r'^[a-zA-Z_][a-zA-Z0-9_]*$', candidate) and len(candidate) > 1:
+                        param_name = candidate
+                        param_depth = i
+                        break
             
-            # 한글명 추출 (alias로 사용)
+            # 유효한 필드명이 없으면 건너뛰기
+            if not param_name or param_depth is None:
+                continue
+            
+            # 특수 키워드 제외
+            if param_name.lower() in ['header', 'body', 'param']:
+                continue
+            
+            # 한글명 추출
             param_alias = None
             if col_field_kor is not None and pd.notna(row.iloc[col_field_kor]):
                 param_alias = str(row.iloc[col_field_kor]).strip()
@@ -323,19 +348,41 @@ class InterfaceSyncManager:
                 type_str = str(row.iloc[col_type]).strip()
                 param_type = self._normalize_data_type(type_str)
             
-            # 유효한 파라미터만 추가 (Header 등 제외)
-            if param_name and re.match(r'^[a-zA-Z_][a-zA-Z0-9_]*$', param_name):
-                # 특수 키워드 제외
-                if param_name.lower() in ['header', 'body', 'param']:
-                    continue
-                    
-                request_structure["parameter"][param_name] = {
-                    "dataType": param_type,
-                    "split": False,
-                    "alias": param_name  # 영문명과 동일하게
-                }
+            # 스택에서 현재 depth보다 깊거나 같은 항목 제거
+            while parent_stack and parent_stack[-1][0] >= param_depth:
+                parent_stack.pop()
+            
+            # 필드 정의 생성
+            field_def = {
+                "dataType": param_type,
+                "split": False,
+                "alias": param_name
+            }
+            
+            # List나 Object 타입이면 attribute 추가
+            if param_type in ["list", "Object"]:
+                field_def["attribute"] = {}
+            
+            # 부모가 있으면 부모의 attribute에 추가
+            if parent_stack:
+                parent_depth, parent_name, parent_ref = parent_stack[-1]
+                
+                # 부모에 attribute가 없으면 추가
+                if "attribute" not in parent_ref:
+                    parent_ref["attribute"] = {}
+                
+                parent_ref["attribute"][param_name] = field_def
+                
+                # 현재 필드를 스택에 추가 (자식이 있을 수 있음)
+                parent_stack.append((param_depth, param_name, field_def))
+            else:
+                # 최상위 필드로 추가
+                request_structure["parameter"][param_name] = field_def
+                
+                # 현재 필드를 스택에 추가
+                parent_stack.append((param_depth, param_name, field_def))
         
-        print(f"   📥 요청 파라미터: {len(request_structure['parameter'])}개")
+        print(f"    요청 파라미터: {len(request_structure['parameter'])}개")
         return request_structure
     
     def _parse_response_section(self, df: pd.DataFrame, sheet_name: str) -> Dict:
@@ -390,7 +437,7 @@ class InterfaceSyncManager:
                     break
         
         if response_row_idx is None:
-            print(f"   ⚠️  응답 섹션을 찾을 수 없습니다. 기본 구조 사용")
+            print(f"   ⚠️ 응답 섹션을 찾을 수 없습니다. 기본 구조 사용")
             return response_structure
         
         # 응답 테이블 헤더 찾기 (순번 | 구분 | 필드명...)
@@ -403,7 +450,7 @@ class InterfaceSyncManager:
                 break
         
         if header_row is None:
-            print(f"   ⚠️  응답 테이블 헤더를 찾을 수 없습니다.")
+            print(f"   ⚠️ 응답 테이블 헤더를 찾을 수 없습니다.")
             return response_structure
         
         # 헤더 구조 파악
@@ -419,9 +466,10 @@ class InterfaceSyncManager:
         for i, cell in enumerate(header_row_data):
             if pd.notna(cell):
                 cell_str = str(cell).strip()
-                if '구분' in cell_str:
+                # 첫 번째로 발견된 것만 사용 (구분자 등 제외)
+                if col_gubun is None and cell_str == '구분':
                     col_gubun = i
-                elif '데이터' in cell_str or '타입' in cell_str:
+                elif col_type is None and ('데이터' in cell_str or '타입' in cell_str):
                     col_type = i
         
         # 다음 행에서 한글명/영문명 찾기
@@ -429,15 +477,49 @@ class InterfaceSyncManager:
             for i, cell in enumerate(next_row_data):
                 if pd.notna(cell):
                     cell_str = str(cell).strip()
-                    if '한글명' in cell_str:
+                    if col_field_kor is None and '한글명' in cell_str:
                         col_field_kor = i
-                    elif '영문명' in cell_str:
+                    elif col_field_eng is None and '영문명' in cell_str:
                         col_field_eng = i
         
         # 응답 데이터 파싱 시작 (헤더 다음다음 행부터)
         start_row = header_row + 2
-        is_list_type = False
         
+        # 계층 구조를 추적하는 스택: [(depth, field_name, parent_ref)]
+        parent_stack = []
+        base_depth = col_field_eng  # 기본 depth (최상위 필드의 컬럼 위치)
+        
+        # data 필드의 타입을 먼저 확인
+        data_type = "String"  # 기본값
+        for idx in range(start_row, min(len(df), start_row + 500)):
+            row = df.iloc[idx]
+            if row.isna().all():
+                continue
+            
+            # "data" 필드 찾기
+            for i in range(base_depth, min(10, len(row))):
+                if pd.notna(row.iloc[i]):
+                    candidate = str(row.iloc[i]).strip()
+                    if candidate == 'data':
+                        # data의 타입 확인
+                        if col_type is not None and pd.notna(row.iloc[col_type]):
+                            type_str = str(row.iloc[col_type]).strip()
+                            normalized_type = self._normalize_data_type(type_str)
+                            # list면 list, 나머지는 String
+                            if normalized_type == "list":
+                                data_type = "list"
+                            else:
+                                data_type = "String"
+                        break
+            
+            # data 필드를 찾았으면 루프 종료
+            if data_type != "String" or idx > start_row + 10:
+                break
+        
+        # data 필드의 타입 설정
+        response_structure["data"]["dataType"] = data_type
+        
+        # 이제 실제 필드 파싱
         for idx in range(start_row, min(len(df), start_row + 500)):
             row = df.iloc[idx]
             
@@ -445,35 +527,41 @@ class InterfaceSyncManager:
             if row.isna().all():
                 continue
             
-            # 다음 섹션 시작이면 중단
-            row_str = ' '.join([str(cell) for cell in row if pd.notna(cell)])
-            if any(keyword in row_str for keyword in ['비고', '참고', 'Note', '예시', 'Sample']):
-                break
-            
             # 구분 확인
             gubun = None
             if col_gubun is not None and pd.notna(row.iloc[col_gubun]):
                 gubun = str(row.iloc[col_gubun]).strip()
             
-            # Body 또는 Param만 처리 (Header는 제외)
-            if gubun and gubun not in ['Body', 'Param']:
+            # Body만 처리 (Header, Param 제외)
+            # 참고: Response 섹션에서는 Body만 유효
+            if gubun and gubun != 'Body':
                 continue
             
-            # 영문명 추출 (여러 컬럼 시도)
+            # 다음 섹션 시작이면 중단 (구분이 Body가 아닌 경우만)
+            # "참고치" 같은 필드명에 "참고"가 포함될 수 있으므로 gubun 체크 후 확인
+            if not gubun or gubun != 'Body':
+                row_str = ' '.join([str(cell) for cell in row if pd.notna(cell)])
+                if any(keyword in row_str for keyword in ['비고', '참고', 'Note', '예시', 'Sample']):
+                    break
+            
+            # 영문명이 어느 컬럼에 있는지 찾기 (depth 결정)
             field_name = None
-            if col_field_eng is not None and pd.notna(row.iloc[col_field_eng]):
-                field_name = str(row.iloc[col_field_eng]).strip()
+            field_depth = None
             
-            # 영문명을 못 찾았으면 다른 컬럼에서 찾기 (col 4, 5 등)
-            if not field_name:
-                for i in range(3, min(8, len(row))):  # 3~7번 컬럼에서 찾기
-                    if pd.notna(row.iloc[i]):
-                        cell_val = str(row.iloc[i]).strip()
-                        if re.match(r'^[a-zA-Z_][a-zA-Z0-9_]*$', cell_val) and len(cell_val) > 2:
-                            field_name = cell_val
-                            break
+            # 여러 컬럼을 순회하며 영문명 찾기
+            for i in range(base_depth, min(10, len(row))):
+                if pd.notna(row.iloc[i]):
+                    candidate = str(row.iloc[i]).strip()
+                    if re.match(r'^[a-zA-Z_][a-zA-Z0-9_]*$', candidate) and len(candidate) > 1:
+                        field_name = candidate
+                        field_depth = i
+                        break
             
-            # 한글명 추출 (alias로 사용)
+            # 유효한 필드명이 없으면 건너뛰기
+            if not field_name or field_depth is None:
+                continue
+            
+            # 한글명 추출
             field_alias = None
             if col_field_kor is not None and pd.notna(row.iloc[col_field_kor]):
                 field_alias = str(row.iloc[col_field_kor]).strip()
@@ -483,32 +571,50 @@ class InterfaceSyncManager:
             if col_type is not None and pd.notna(row.iloc[col_type]):
                 type_str = str(row.iloc[col_type]).strip()
                 field_type = self._normalize_data_type(type_str)
+            
+            # 특정 필드는 건너뛰기
+            if field_name in ['succeed', 'err_cd', 'err_msg', 'error', 'data']:
+                continue
+            
+            # 스택에서 현재 depth보다 깊거나 같은 항목 제거
+            while parent_stack and parent_stack[-1][0] >= field_depth:
+                parent_stack.pop()
+            
+            # 필드 정의 생성
+            field_def = {
+                "dataType": field_type,
+                "split": False,
+                "alias": field_name
+            }
+            
+            # List나 Object 타입이면 attribute 추가
+            if field_type in ["list", "Object"]:
+                field_def["attribute"] = {}
+            
+            # 부모가 있으면 부모의 attribute에 추가
+            if parent_stack:
+                parent_depth, parent_name, parent_ref = parent_stack[-1]
                 
-                # List 타입 감지
-                if 'list' in type_str.lower() or 'array' in type_str.lower():
-                    is_list_type = True
-            
-            # 특정 필드는 건너뛰기 (이미 기본 구조에 포함됨)
-            if field_name in ['succeed', 'err_cd', 'err_msg', 'error']:
-                continue
-            
-            # data 필드는 건너뛰기 (컨테이너 역할)
-            if field_name == 'data':
-                continue
-            
-            # 유효한 필드만 추가
-            if field_name and re.match(r'^[a-zA-Z_][a-zA-Z0-9_]*$', field_name):
-                response_structure["data"]["attribute"][field_name] = {
-                    "dataType": field_type,
-                    "split": False,
-                    "alias": field_name  # 영문명과 동일하게
-                }
+                # 부모에 attribute가 없으면 추가
+                if "attribute" not in parent_ref:
+                    parent_ref["attribute"] = {}
+                
+                parent_ref["attribute"][field_name] = field_def
+                
+                # 현재 필드를 스택에 추가 (자식이 있을 수 있음)
+                parent_stack.append((field_depth, field_name, field_def))
+            else:
+                # 최상위 필드로 추가
+                response_structure["data"]["attribute"][field_name] = field_def
+                
+                # 현재 필드를 스택에 추가
+                parent_stack.append((field_depth, field_name, field_def))
         
-        # List 타입 감지 (명시적으로 List라고 표시되었거나, 여러 필드가 있는 경우)
-        if is_list_type:
-            response_structure["data"]["dataType"] = "list"  # 소문자로 변경
+        # data 필드는 항상 attribute를 가져야 함 (비어있어도 attribute: {})
+        if "attribute" not in response_structure["data"]:
+            response_structure["data"]["attribute"] = {}
         
-        print(f"   📤 응답 필드: {len(response_structure['data']['attribute'])}개 (List: {is_list_type})")
+        print(f"    응답 필드: {len(response_structure['data']['attribute'])}개")
         return response_structure
     
     def _normalize_data_type(self, type_str: str) -> str:
@@ -519,13 +625,13 @@ class InterfaceSyncManager:
         elif 'INT' in type_str_upper or 'NUMBER' in type_str_upper:
             return "Integer"
         elif 'DATE' in type_str_upper or 'TIME' in type_str_upper:
-            return "Date"
+            return "String"  # Date -> String으로 변경
         elif 'BOOL' in type_str_upper:
             return "Boolean"
         elif 'LIST' in type_str_upper or 'ARRAY' in type_str_upper:
             return "list"  # 소문자로 변경
         else:
-            return "String"
+            return "String"  # Object 등 기타 모든 타입 -> String
     
     def backup_config(self):
         """config.json 백업"""
@@ -538,7 +644,7 @@ class InterfaceSyncManager:
         with open(backup_path, "w", encoding="utf-8") as f:
             f.write(content)
         
-        print(f"\n💾 백업 완료: {backup_path}")
+        print(f"\n 백업 완료: {backup_path}")
         return backup_path
     
     def update_config_json(self, selected_interfaces: List[str]) -> Dict[str, Any]:
@@ -553,8 +659,8 @@ class InterfaceSyncManager:
         failed_codes = []
         
         print("\n" + "="*60)
-        print("🔄 config.json 업데이트 시작")
-        print("="*60)
+        print("config.json 업데이트")
+        print()
         
         for sheet_name in selected_interfaces:
             try:
@@ -587,7 +693,7 @@ class InterfaceSyncManager:
         if added_codes:
             with open(self.json_path, "w", encoding="utf-8") as f:
                 json.dump(self.config_data, f, ensure_ascii=False, indent=2)
-            print(f"\n💾 {self.json_path} 저장 완료")
+            print(f"\n {self.json_path} 저장 완료")
         
         return {
             "added": added_codes,
@@ -624,8 +730,8 @@ class InterfaceSyncManager:
     def print_summary(self, result: Dict[str, Any]):
         """결과 요약 출력"""
         print("\n" + "="*60)
-        print("📊 작업 완료 요약")
-        print("="*60)
+        print("완료")
+        print()
         
         if result["added"]:
             print(f"\n✅ 추가된 인터페이스: {len(result['added'])}개")
@@ -638,7 +744,7 @@ class InterfaceSyncManager:
                 print(f"   - {code}")
         
         if not result["added"] and not result["failed"]:
-            print("\n⚠️  처리된 항목이 없습니다.")
+            print("\n⚠️ 처리된 항목이 없습니다.")
         
         print("\n" + "="*60)
 
@@ -646,12 +752,12 @@ class InterfaceSyncManager:
 def select_interfaces_to_delete(existing_interfaces: List[str]) -> List[str]:
     """삭제할 인터페이스 선택"""
     if not existing_interfaces:
-        print("\n⚠️  삭제할 인터페이스가 없습니다.")
+        print("\n⚠️ 삭제할 인터페이스가 없습니다.")
         return []
     
     print("\n" + "="*60)
-    print("🗑️  삭제할 인터페이스를 선택하세요")
-    print("="*60)
+    print("삭제할 인터페이스 선택")
+    print()
     
     # 인터페이스 목록을 간결하게 출력 (한 줄에 5개씩)
     print(f"\n기존 인터페이스 목록 ({len(existing_interfaces)}개):")
@@ -664,10 +770,10 @@ def select_interfaces_to_delete(existing_interfaces: List[str]) -> List[str]:
         print("  " + "  ".join(items))
     
     print("\n선택 방법:")
-    print("  • 번호로 선택: 1,2,3 또는 1-10")
-    print("  • H코드로 선택: H_100,H_103")
+    print("  • 번호: 1 2 3 또는 1-10")
+    print("  • H코드: H_100 H_103")
     print("  • 취소: q")
-    print("\n⚠️  주의: 삭제된 인터페이스는 복구할 수 없습니다!")
+    print("\n⚠️ 주의: 삭제된 인터페이스는 복구할 수 없습니다!")
     print()
     
     user_input = input("삭제할 인터페이스 선택: ").strip()
@@ -679,8 +785,9 @@ def select_interfaces_to_delete(existing_interfaces: List[str]) -> List[str]:
     
     selected = []
     
-    # 입력 파싱
-    parts = [p.strip() for p in user_input.split(',')]
+    # 입력 파싱 (쉼표 또는 공백으로 분리)
+    user_input = user_input.replace(',', ' ')
+    parts = [p.strip() for p in user_input.split() if p.strip()]
     
     for part in parts:
         # 범위 선택 (1-10)
@@ -691,7 +798,7 @@ def select_interfaces_to_delete(existing_interfaces: List[str]) -> List[str]:
                 end_idx = int(end)
                 selected.extend(existing_interfaces[start_idx:end_idx])
             except (ValueError, IndexError) as e:
-                print(f"⚠️  잘못된 범위: {part}")
+                print(f"⚠️ 잘못된 범위: {part}")
                 continue
         # 숫자 선택
         elif part.isdigit():
@@ -699,20 +806,20 @@ def select_interfaces_to_delete(existing_interfaces: List[str]) -> List[str]:
             if 0 <= idx < len(existing_interfaces):
                 selected.append(existing_interfaces[idx])
             else:
-                print(f"⚠️  잘못된 번호: {part}")
+                print(f"⚠️ 잘못된 번호: {part}")
         # H-코드로 직접 입력
         elif part.startswith('H-') or part.startswith('H_'):
             h_code = part.replace('-', '_')
             if h_code in existing_interfaces:
                 selected.append(h_code)
             else:
-                print(f"⚠️  존재하지 않는 인터페이스: {part}")
+                print(f"⚠️ 존재하지 않는 인터페이스: {part}")
     
     # 중복 제거
     selected = list(dict.fromkeys(selected))
     
     if selected:
-        print(f"\n⚠️  {len(selected)}개 선택됨: {', '.join(selected)}")
+        print(f"\n⚠️ {len(selected)}개 선택됨: {', '.join(selected)}")
         confirm = input("정말 삭제하시겠습니까? (yes/no) [yes]: ").strip().lower()
         # 엔터만 치면 yes로 처리
         if confirm != '' and confirm not in ['yes', 'y']:
@@ -728,15 +835,15 @@ def select_interfaces_to_delete(existing_interfaces: List[str]) -> List[str]:
 def run_delete_mode(manager: InterfaceSyncManager, args) -> None:
     """삭제 모드 실행"""
     print("\n" + "="*60)
-    print("🗑️  인터페이스 삭제 모드")
-    print("="*60)
+    print("인터페이스 삭제")
+    print()
     
     # 기존 인터페이스 목록 가져오기
     existing_codes = manager.get_existing_h_codes()
     existing_list = sorted(list(existing_codes), key=natural_sort_key)
     
     if not existing_list:
-        print("\n⚠️  삭제할 인터페이스가 없습니다.")
+        print("\n⚠️ 삭제할 인터페이스가 없습니다.")
         return
     
     print(f"\n현재 등록된 인터페이스: {len(existing_list)}개")
@@ -745,7 +852,7 @@ def run_delete_mode(manager: InterfaceSyncManager, args) -> None:
     selected = select_interfaces_to_delete(existing_list)
     
     if not selected:
-        print("\n👋 프로그램을 종료합니다.")
+        print("\n 프로그램을 종료합니다.")
         return
     
     # 백업 및 출력 파일명 결정
@@ -764,8 +871,8 @@ def run_delete_mode(manager: InterfaceSyncManager, args) -> None:
     failed_codes = []
     
     print("\n" + "="*60)
-    print("🗑️  인터페이스 삭제 시작")
-    print("="*60)
+    print("삭제 중...")
+    print()
     
     for h_code in selected:
         try:
@@ -786,7 +893,7 @@ def run_delete_mode(manager: InterfaceSyncManager, args) -> None:
                 print(f"✅ {h_code} 삭제 완료")
             else:
                 failed_codes.append(h_code)
-                print(f"⚠️  {h_code} 찾을 수 없음")
+                print(f"⚠️ {h_code} 찾을 수 없음")
                 
         except Exception as e:
             print(f"❌ {h_code} 삭제 실패: {e}")
@@ -796,16 +903,16 @@ def run_delete_mode(manager: InterfaceSyncManager, args) -> None:
     if deleted_codes:
         # 기존 config.json 백업 (output_file이 config.json일 때만)
         if output_file == "config.json":
-            print(f"\n📦 기존 파일 백업 중: {backup_file}")
+            print(f"\n 기존 파일 백업 중: {backup_file}")
             shutil.copy2("config.json", backup_file)
         
         # 파일에 저장
-        print(f"💾 {output_file} 업데이트 중...")
+        print(f"업데이트 중: {output_file}")
         with open(output_file, "w", encoding="utf-8") as f:
             json.dump(new_data, f, ensure_ascii=False, indent=2)
-        print(f"✅ {output_file} 업데이트 완료!")
+        print("✅ 업데이트 완료")
         if output_file == "config.json":
-            print(f"   (백업: {backup_file})")
+            print(f"  백업: {backup_file}")
     
     # 로그 저장
     log_entry = {
@@ -831,8 +938,8 @@ def run_delete_mode(manager: InterfaceSyncManager, args) -> None:
     
     # 결과 요약
     print("\n" + "="*60)
-    print("📊 작업 완료 요약")
-    print("="*60)
+    print("완료")
+    print()
     
     if deleted_codes:
         print(f"\n✅ 삭제된 인터페이스: {len(deleted_codes)}개")
@@ -840,7 +947,7 @@ def run_delete_mode(manager: InterfaceSyncManager, args) -> None:
             print(f"   - {code}")
         print(f"\n📁 업데이트된 파일: {output_file}")
         if output_file == "config.json":
-            print(f"📦 백업 파일: {backup_file}")
+            print(f" 백업 파일: {backup_file}")
     
     if failed_codes:
         print(f"\n❌ 실패한 인터페이스: {len(failed_codes)}개")
@@ -895,7 +1002,7 @@ def parse_arguments():
     parser.add_argument(
         '--delete',
         action='store_true',
-        help='기존 인터페이스 삭제 모드'
+        help='기존인터페이스 삭제'
     )
     
     parser.add_argument(
@@ -916,14 +1023,14 @@ def parse_arguments():
 def print_welcome():
     """환영 메시지 및 프로그램 설명"""
     print("\n" + "="*60)
-    print("🚀 KHC-케어챗 인터페이스 자동 구성 프로그램 v1.0.0")
-    print("="*60)
-    print("\n📖 프로그램 설명:")
+    print("KHC-케어챗 인터페이스 자동 구성 프로그램")
+    print()
+    print("\n 프로그램 설명:")
     print("   이 프로그램은 엑셀 설계서의 인터페이스 정의를")
     print("   config.json 파일로 자동 변환합니다.")
     print()
     print("   • 추가: 엑셀에서 신규 인터페이스 추가")
-    print("   • 삭제: 기존 인터페이스 삭제")
+    print("   • 삭제: 기존 인터페이스 삭제 (q로 나가기)")
     print("   • 조회: 인터페이스 목록 확인")
     print()
 
@@ -934,9 +1041,9 @@ def check_files_and_guide():
     excel_exists = os.path.exists("config.xlsx")
     
     if not config_exists or not excel_exists:
-        print("="*60)
-        print("📁 파일 준비")
-        print("="*60)
+        print()
+        print("파일 준비")
+        print()
         print()
         
         if not config_exists:
@@ -955,9 +1062,9 @@ def check_files_and_guide():
             print("   2. 이 프로그램이 있는 폴더에 'config.xlsx' 이름으로 저장하세요")
             print()
         
-        print("="*60)
         print()
-        print("💡 파일을 준비한 후 프로그램을 다시 실행하세요.")
+        print()
+        print("파일을 준비한 후 프로그램을 다시 실행하세요.")
         print("   python sync_interface.py")
         print()
         return False
@@ -967,38 +1074,27 @@ def check_files_and_guide():
 
 def run_interactive_mode():
     """대화형 명령어 모드"""
-    print("="*60)
-    print("💬 대화형 모드")
-    print("="*60)
-    print()
-    print("사용 가능한 명령어:")
-    print("  add / a [선택]  - 신규 인터페이스 추가 (예: a 1,2,3)")
-    print("  delete / d [선택] - 기존 인터페이스 삭제 (예: d H_100,H_103)")
-    print("  list / l        - 신규 인터페이스 목록")
-    print("  list-all / la   - 전체 인터페이스 목록")
-    print("  clear / c       - 백업 파일 일괄 삭제")
-    print("  help / h        - 도움말")
-    print("  exit / q        - 종료")
-    print()
+    print("\n" + "-"*40)
+    print("명령어: add, delete, list, list-all, clear, help, exit")
+    print("-"*40)
     
     # 매니저 초기화
     manager = InterfaceSyncManager()
     
     try:
+        print(" config.json 파일 로드 중...")
         manager.load_config_json()
+        print("✅ config.json 로드 완료")
     except json.JSONDecodeError as e:
-        print(f"❌ config.json 파일 형식 오류: {e}")
-        print("   파일이 올바른 JSON 형식인지 확인하세요.")
+        print(f"❌ config.json 형식 오류: {e}")
         return
     except Exception as e:
-        print(f"❌ config.json 로드 오류: {e}")
+        print(f"❌ config.json 로드 실패: {e}")
         return
     
     while True:
         try:
-            print("-" * 60)
-            command_input = input("명령어> ").strip()
-            print()
+            command_input = input("\n명령어> ").strip()
             
             if not command_input:
                 continue
@@ -1009,30 +1105,26 @@ def run_interactive_mode():
             args = parts[1] if len(parts) > 1 else ""
             
             # 종료
-            if command in ['exit', 'quit', 'q']:
-                print("👋 프로그램을 종료합니다.")
+            if command == 'exit':
+                print("\n프로그램을 종료합니다.")
                 break
+            
+            # q는 하위 모드에서만 사용
+            elif command in ['quit', 'q']:
+                print("종료하려면 'exit'를 입력하세요.")
+                continue
             
             # 도움말
             elif command in ['help', 'h']:
-                print("📖 명령어 도움말")
-                print()
-                print("  add, a [선택]   신규 인터페이스를 추가합니다")
-                print("                  예: a 1,2,3 또는 a 1-5 또는 a all")
-                print()
-                print("  delete, d [선택] 기존 인터페이스를 삭제합니다")
-                print("                  예: d 1,2 또는 d H_100,H_103")
-                print()
-                print("  list, l         추가 가능한 신규 인터페이스 목록")
-                print()
-                print("  list-all, la    현재 등록된 모든 인터페이스 목록")
-                print()
-                print("  clear, c        백업 파일(config_backup_*.json) 일괄 삭제")
-                print()
-                print("  help, h         이 도움말을 표시합니다")
-                print()
-                print("  exit, q         프로그램을 종료합니다")
-                print()
+                print("\n명령어:")
+                print("  a(add)       - 신규 인터페이스 추가")
+                print("                 예: a 1 2 3 또는 a H-100 H-101")
+                print("  d(delete)    - 인터페이스 삭제 (계속 삭제 모드, q로 나가기)")
+                print("                 예: d 1 2 또는 d H_100")
+                print("  l(list)      - 신규 목록")
+                print("  la           - 전체 목록")
+                print("  c(clear)     - 백업 파일 삭제")
+                print("  exit         - 프로그램 종료")
             
             # 추가
             elif command in ['add', 'a']:
@@ -1051,36 +1143,25 @@ def run_interactive_mode():
                 try:
                     new_interfaces = manager.find_new_interfaces()
                     if new_interfaces:
-                        print(f"📋 신규 인터페이스 목록 ({len(new_interfaces)}개):")
-                        # 한 줄에 5개씩 출력
+                        print(f"\n신규 ({len(new_interfaces)}개):")
                         for i in range(0, len(new_interfaces), 5):
                             batch = new_interfaces[i:i+5]
-                            items = []
-                            for j, interface in enumerate(batch):
-                                idx = i + j + 1
-                                items.append(f"[{idx:2d}]{interface:8s}")
+                            items = [f"[{i+j+1:2d}]{interface:8s}" for j, interface in enumerate(batch)]
                             print("  " + "  ".join(items))
                     else:
-                        print("✅ 모든 인터페이스가 최신 상태입니다.")
-                    print()
+                        print("\n✅ 모든 인터페이스가 최신 상태")
                 except Exception as e:
-                    print(f"❌ 오류: {e}")
-                    print()
+                    print(f"\n❌ {e}")
             
             # 전체 목록
             elif command in ['list-all', 'la', 'listall']:
                 existing_codes = manager.get_existing_h_codes()
                 existing_list = sorted(list(existing_codes), key=natural_sort_key)
-                print(f"📋 전체 인터페이스 목록 ({len(existing_list)}개):")
-                # 한 줄에 5개씩 출력
+                print(f"\n전체 ({len(existing_list)}개):")
                 for i in range(0, len(existing_list), 5):
                     batch = existing_list[i:i+5]
-                    items = []
-                    for j, interface in enumerate(batch):
-                        idx = i + j + 1
-                        items.append(f"[{idx:2d}]{interface:8s}")
+                    items = [f"[{i+j+1:2d}]{interface:8s}" for j, interface in enumerate(batch)]
                     print("  " + "  ".join(items))
-                print()
             
             # 백업 파일 삭제
             elif command in ['clear', 'c', 'clean']:
@@ -1092,7 +1173,7 @@ def run_interactive_mode():
                 print()
         
         except KeyboardInterrupt:
-            print("\n\n👋 프로그램을 종료합니다.")
+            print("\n\n 프로그램을 종료합니다.")
             break
         except Exception as e:
             print(f"❌ 오류 발생: {e}")
@@ -1100,7 +1181,7 @@ def run_interactive_mode():
 
 
 def parse_quick_selection(selection: str, available_list: List[str]) -> List[str]:
-    """빠른 선택 문자열 파싱 (예: 1,2,3 또는 1-5 또는 all 또는 H_100,H_103)"""
+    """빠른 선택 문자열 파싱 (예: 1,2,3 또는 1 2 3 또는 1-5 또는 all 또는 H_100,H_103)"""
     if not selection:
         return []
     
@@ -1111,8 +1192,10 @@ def parse_quick_selection(selection: str, available_list: List[str]) -> List[str
     if selection.lower() == 'all':
         return available_list[:]
     
-    # 쉼표로 분리
-    parts = [p.strip() for p in selection.split(',')]
+    # 쉼표 또는 공백으로 분리
+    # 먼저 쉼표를 공백으로 치환한 후 공백으로 split
+    selection = selection.replace(',', ' ')
+    parts = [p.strip() for p in selection.split() if p.strip()]
     
     for part in parts:
         # 범위 선택 (1-5)
@@ -1123,7 +1206,7 @@ def parse_quick_selection(selection: str, available_list: List[str]) -> List[str
                 end_idx = int(end)
                 selected.extend(available_list[start_idx:end_idx])
             except (ValueError, IndexError) as e:
-                print(f"⚠️  잘못된 범위: {part}")
+                print(f"⚠️ 잘못된 범위: {part}")
                 continue
         # 숫자 선택
         elif part.isdigit():
@@ -1131,7 +1214,7 @@ def parse_quick_selection(selection: str, available_list: List[str]) -> List[str
             if 0 <= idx < len(available_list):
                 selected.append(available_list[idx])
             else:
-                print(f"⚠️  잘못된 번호: {part}")
+                print(f"⚠️ 잘못된 번호: {part}")
         # H-코드로 직접 입력
         elif part.startswith('H-') or part.startswith('H_'):
             h_code = part.replace('-', '_')
@@ -1143,7 +1226,7 @@ def parse_quick_selection(selection: str, available_list: List[str]) -> List[str
                 if sheet_name in available_list:
                     selected.append(sheet_name)
                 else:
-                    print(f"⚠️  존재하지 않는 인터페이스: {part}")
+                    print(f"⚠️ 존재하지 않는 인터페이스: {part}")
     
     # 중복 제거
     return list(dict.fromkeys(selected))
@@ -1160,7 +1243,7 @@ def clear_backup_files():
         print()
         return
     
-    print(f"🗑️  백업 파일 {len(backup_files)}개 발견:")
+    print(f" 백업 파일 {len(backup_files)}개 발견:")
     for f in backup_files:
         print(f"  - {f}")
     print()
@@ -1186,9 +1269,9 @@ def clear_backup_files():
 
 def run_add_mode_interactive(manager: InterfaceSyncManager, quick_select: str = ""):
     """대화형 추가 모드"""
-    print("="*60)
-    print("➕ 인터페이스 추가 모드")
-    print("="*60)
+    print()
+    print("인터페이스 추가")
+    print()
     print()
     
     try:
@@ -1206,16 +1289,24 @@ def run_add_mode_interactive(manager: InterfaceSyncManager, quick_select: str = 
     # 빠른 선택이 있으면 사용, 없으면 대화형으로
     if quick_select:
         selected = parse_quick_selection(quick_select, new_interfaces)
-        if selected:
-            print(f"선택된 인터페이스 ({len(selected)}개):")
-            for s in selected:
-                print(f"  - {s}")
-            print()
+        if not selected:
+            return
     else:
         # 사용자 선택
         selected = manager.select_interfaces(new_interfaces)
     
     if not selected:
+        return
+    
+    # 선택 확인
+    print(f"\n선택된 인터페이스 ({len(selected)}개):")
+    for i, code in enumerate(selected, 1):
+        print(f"  {i}. {code}")
+    
+    # 확인 메시지
+    confirm = input("\n추가하시겠습니까? (yes/no) [yes]: ").strip().lower()
+    if confirm and confirm not in ['y', 'yes']:
+        print("❌ 취소되었습니다.\n")
         return
     
     # 백업 파일명
@@ -1231,8 +1322,8 @@ def run_add_mode_interactive(manager: InterfaceSyncManager, quick_select: str = 
     failed_codes = []
     
     print("\n" + "="*60)
-    print("🔄 인터페이스 추가 시작")
-    print("="*60)
+    print("추가 중...")
+    print()
     
     for sheet_name in selected:
         try:
@@ -1259,15 +1350,24 @@ def run_add_mode_interactive(manager: InterfaceSyncManager, quick_select: str = 
     # 파일 저장
     if added_codes:
         # 기존 config.json 백업
-        print(f"\n📦 기존 파일 백업 중: {backup_file}")
+        print(f"\n 기존 파일 백업 중: {backup_file}")
         shutil.copy2("config.json", backup_file)
         
+        # request와 response를 자연스러운 순서로 정렬
+        if "request" in new_data:
+            sorted_request = dict(sorted(new_data["request"].items(), key=lambda x: natural_sort_key(x[0])))
+            new_data["request"] = sorted_request
+        
+        if "response" in new_data:
+            sorted_response = dict(sorted(new_data["response"].items(), key=lambda x: natural_sort_key(x[0])))
+            new_data["response"] = sorted_response
+        
         # config.json에 저장
-        print(f"💾 config.json 업데이트 중...")
+        print("업데이트 중...")
         with open("config.json", "w", encoding="utf-8") as f:
             json.dump(new_data, f, ensure_ascii=False, indent=2)
-        print(f"✅ config.json 업데이트 완료!")
-        print(f"   (백업: {backup_file})")
+        print("✅ 업데이트 완료")
+        print(f"  백업: {backup_file}")
     
     # 로그 저장
     result = {"added": added_codes, "failed": failed_codes}
@@ -1275,15 +1375,15 @@ def run_add_mode_interactive(manager: InterfaceSyncManager, quick_select: str = 
     
     # 결과 요약
     print("\n" + "="*60)
-    print("📊 작업 완료 요약")
-    print("="*60)
+    print("완료")
+    print()
     
     if added_codes:
         print(f"\n✅ 추가된 인터페이스: {len(added_codes)}개")
         for code in added_codes:
             print(f"   - {code}")
         print(f"\n📁 업데이트된 파일: config.json")
-        print(f"📦 백업 파일: {backup_file}")
+        print(f" 백업 파일: {backup_file}")
     
     if failed_codes:
         print(f"\n❌ 실패한 인터페이스: {len(failed_codes)}개")
@@ -1295,138 +1395,125 @@ def run_add_mode_interactive(manager: InterfaceSyncManager, quick_select: str = 
 
 def run_delete_mode_interactive(manager: InterfaceSyncManager, quick_select: str = ""):
     """대화형 삭제 모드"""
-    print("="*60)
-    print("🗑️  인터페이스 삭제 모드")
-    print("="*60)
+    print()
+    print("인터페이스 삭제 (q로 종료)")
     print()
     
-    existing_codes = manager.get_existing_h_codes()
-    existing_list = sorted(list(existing_codes), key=natural_sort_key)
-    
-    if not existing_list:
-        print("⚠️  삭제할 인터페이스가 없습니다.")
-        print()
-        return
-    
-    print(f"현재 등록된 인터페이스: {len(existing_list)}개")
-    
-    # 빠른 선택이 있으면 사용, 없으면 대화형으로
-    if quick_select:
-        selected = parse_quick_selection(quick_select, existing_list)
-        if selected:
-            print(f"\n선택된 인터페이스 ({len(selected)}개):")
-            for s in selected:
-                print(f"  - {s}")
-            
-            # 확인
-            confirm = input("\n정말 삭제하시겠습니까? (yes/no) [yes]: ").strip().lower()
-            # 엔터만 치면 yes로 처리
-            if confirm != '' and confirm not in ['yes', 'y']:
-                print("❌ 삭제가 취소되었습니다.")
-                print()
-                return
-            print()
-        else:
-            return
-    else:
-        # 사용자 선택
-        selected = select_interfaces_to_delete(existing_list)
-    
-    if not selected:
-        return
-    
-    # 백업 파일명
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    backup_file = f"config_backup_{timestamp}.json"
-    
-    # 삭제 작업
-    import copy
-    import shutil
-    new_data = copy.deepcopy(manager.config_data)
-    
-    deleted_codes = []
-    failed_codes = []
-    
-    print("\n" + "="*60)
-    print("🗑️  인터페이스 삭제 시작")
-    print("="*60)
-    
-    for h_code in selected:
-        try:
-            deleted = False
-            
-            if h_code in new_data.get("request", {}):
-                del new_data["request"][h_code]
-                deleted = True
-            
-            if h_code in new_data.get("response", {}):
-                del new_data["response"][h_code]
-                deleted = True
-            
-            if deleted:
-                deleted_codes.append(h_code)
-                print(f"✅ {h_code} 삭제 완료")
-            else:
-                failed_codes.append(h_code)
-                print(f"⚠️  {h_code} 찾을 수 없음")
-                
-        except Exception as e:
-            print(f"❌ {h_code} 삭제 실패: {e}")
-            failed_codes.append(h_code)
-    
-    # 파일 저장
-    if deleted_codes:
-        # 기존 config.json 백업
-        print(f"\n📦 기존 파일 백업 중: {backup_file}")
-        shutil.copy2("config.json", backup_file)
+    while True:  # 삭제 모드 루프
+        existing_codes = manager.get_existing_h_codes()
+        existing_list = sorted(list(existing_codes), key=natural_sort_key)
         
-        # config.json에 저장
-        print(f"💾 config.json 업데이트 중...")
-        with open("config.json", "w", encoding="utf-8") as f:
-            json.dump(new_data, f, ensure_ascii=False, indent=2)
-        print(f"✅ config.json 업데이트 완료!")
-        print(f"   (백업: {backup_file})")
-    
-    # 로그 저장
-    log_entry = {
-        "timestamp": datetime.now().isoformat(),
-        "operation": "delete",
-        "deleted_count": len(deleted_codes),
-        "deleted_codes": deleted_codes,
-        "failed_count": len(failed_codes),
-        "failed_codes": failed_codes
-    }
-    
-    log_file = "update_log.json"
-    if os.path.exists(log_file):
-        with open(log_file, "r", encoding="utf-8") as f:
-            logs = json.load(f)
-    else:
-        logs = []
-    
-    logs.append(log_entry)
-    
-    with open(log_file, "w", encoding="utf-8") as f:
-        json.dump(logs, f, ensure_ascii=False, indent=2)
-    
-    # 결과 요약
-    print("\n" + "="*60)
-    print("📊 작업 완료 요약")
-    print("="*60)
-    
-    if deleted_codes:
-        print(f"\n✅ 삭제된 인터페이스: {len(deleted_codes)}개")
-        for code in deleted_codes:
-            print(f"   - {code}")
-        print(f"\n📁 업데이트된 파일: config.json")
-        print(f"📦 백업 파일: {backup_file}")
-    
-    if failed_codes:
-        print(f"\n❌ 실패한 인터페이스: {len(failed_codes)}개")
-        for code in failed_codes:
-            print(f"   - {code}")
-    
-    print()
+        if not existing_list:
+            print("⚠️ 삭제할 인터페이스가 없습니다.")
+            return
+        
+        print(f"\n현재: {len(existing_list)}개")
+        
+        # 빠른 선택이 있으면 사용, 없으면 대화형으로
+        if quick_select:
+            selected = parse_quick_selection(quick_select, existing_list)
+            if selected:
+                print(f"\n선택: {', '.join(selected)}")
+                
+                # 확인
+                confirm = input("\n정말 삭제하시겠습니까? (yes/no) [yes]: ").strip().lower()
+                # 엔터만 치면 yes로 처리
+                if confirm != '' and confirm not in ['yes', 'y']:
+                    print("❌ 취소")
+                    quick_select = ""  # 빠른 선택 초기화
+                    continue
+            else:
+                return
+            quick_select = ""  # 한 번만 사용하고 초기화
+        else:
+            # 사용자 선택
+            selected = select_interfaces_to_delete(existing_list)
+        
+        if not selected:
+            return
+        
+        # 백업 파일명
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        backup_file = f"config_backup_{timestamp}.json"
+        
+        # 삭제 작업
+        import copy
+        import shutil
+        new_data = copy.deepcopy(manager.config_data)
+        
+        deleted_codes = []
+        failed_codes = []
+        
+        print("\n삭제 중...")
+        
+        for h_code in selected:
+            try:
+                deleted = False
+                
+                if h_code in new_data.get("request", {}):
+                    del new_data["request"][h_code]
+                    deleted = True
+                
+                if h_code in new_data.get("response", {}):
+                    del new_data["response"][h_code]
+                    deleted = True
+                
+                if deleted:
+                    deleted_codes.append(h_code)
+                    print(f"  ✅ {h_code}")
+                else:
+                    failed_codes.append(h_code)
+                    print(f"  ⚠️ {h_code} 없음")
+                    
+            except Exception as e:
+                print(f"  ❌ {h_code}: {e}")
+                failed_codes.append(h_code)
+        
+        # 파일 저장
+        if deleted_codes:
+            print(f"\n저장 중...")
+            shutil.copy2("config.json", backup_file)
+            
+            # request와 response를 자연스러운 순서로 정렬
+            if "request" in new_data:
+                sorted_request = dict(sorted(new_data["request"].items(), key=lambda x: natural_sort_key(x[0])))
+                new_data["request"] = sorted_request
+            
+            if "response" in new_data:
+                sorted_response = dict(sorted(new_data["response"].items(), key=lambda x: natural_sort_key(x[0])))
+                new_data["response"] = sorted_response
+            
+            with open("config.json", "w", encoding="utf-8") as f:
+                json.dump(new_data, f, ensure_ascii=False, indent=2)
+            print(f"✅ {len(deleted_codes)}개 삭제 완료 (백업: {backup_file})")
+            
+            # 로그 저장
+            log_entry = {
+                "timestamp": datetime.now().isoformat(),
+                "operation": "delete",
+                "deleted_count": len(deleted_codes),
+                "deleted_codes": deleted_codes,
+                "failed_count": len(failed_codes),
+                "failed_codes": failed_codes
+            }
+            
+            log_file = "update_log.json"
+            if os.path.exists(log_file):
+                with open(log_file, "r", encoding="utf-8") as f:
+                    logs = json.load(f)
+            else:
+                logs = []
+            
+            logs.append(log_entry)
+            
+            with open(log_file, "w", encoding="utf-8") as f:
+                json.dump(logs, f, ensure_ascii=False, indent=2)
+            
+            # config 다시 로드
+            manager.load_config_json()
+        
+        if failed_codes:
+            print(f"❌ 실패: {', '.join(failed_codes)}")
 
 
 def main():
@@ -1489,7 +1576,7 @@ def run_command_mode(args):
         if args.list_all:
             existing_codes = manager.get_existing_h_codes()
             existing_list = sorted(list(existing_codes), key=natural_sort_key)
-            print(f"\n📋 전체 인터페이스 목록 ({len(existing_list)}개):")
+            print(f"\n 전체 인터페이스 목록 ({len(existing_list)}개):")
             for i, interface in enumerate(existing_list, 1):
                 print(f"  [{i:3d}] {interface}")
             return
@@ -1514,7 +1601,7 @@ def run_command_mode(args):
         
         # --list 옵션: 신규 목록만 출력
         if args.list:
-            print(f"\n📋 신규 인터페이스 목록 ({len(new_interfaces)}개):")
+            print(f"\n 신규 인터페이스 목록 ({len(new_interfaces)}개):")
             for i, interface in enumerate(new_interfaces, 1):
                 print(f"  [{i:2d}] {interface}")
             return
@@ -1523,7 +1610,7 @@ def run_command_mode(args):
         selected = manager.select_interfaces(new_interfaces)
         
         if not selected:
-            print("\n👋 프로그램을 종료합니다.")
+            print("\n 프로그램을 종료합니다.")
             return
         
         # 4. 백업 및 출력 파일명 결정
@@ -1542,8 +1629,8 @@ def run_command_mode(args):
         failed_codes = []
         
         print("\n" + "="*60)
-        print("🔄 인터페이스 추가 시작")
-        print("="*60)
+        print("추가 중...")
+        print()
         
         for sheet_name in selected:
             try:
@@ -1575,16 +1662,16 @@ def run_command_mode(args):
         if added_codes:
             # 기존 config.json 백업 (output_file이 config.json일 때만)
             if output_file == "config.json":
-                print(f"\n📦 기존 파일 백업 중: {backup_file}")
+                print(f"\n 기존 파일 백업 중: {backup_file}")
                 shutil.copy2("config.json", backup_file)
             
             # 파일에 저장
-            print(f"💾 {output_file} 업데이트 중...")
+            print(f"업데이트 중: {output_file}")
             with open(output_file, "w", encoding="utf-8") as f:
                 json.dump(new_data, f, ensure_ascii=False, indent=2)
-            print(f"✅ {output_file} 업데이트 완료!")
+            print("✅ 업데이트 완료")
             if output_file == "config.json":
-                print(f"   (백업: {backup_file})")
+                print(f"  백업: {backup_file}")
         
         # 결과 요약
         result = {
@@ -1595,8 +1682,8 @@ def run_command_mode(args):
         manager.save_update_log(result)
         
         print("\n" + "="*60)
-        print("📊 작업 완료 요약")
-        print("="*60)
+        print("완료")
+        print()
         
         if added_codes:
             print(f"\n✅ 추가된 인터페이스: {len(added_codes)}개")
@@ -1604,7 +1691,7 @@ def run_command_mode(args):
                 print(f"   - {code}")
             print(f"\n📁 업데이트된 파일: {output_file}")
             if output_file == "config.json":
-                print(f"📦 백업 파일: {backup_file}")
+                print(f" 백업 파일: {backup_file}")
         
         if failed_codes:
             print(f"\n❌ 실패한 인터페이스: {len(failed_codes)}개")
@@ -1612,13 +1699,13 @@ def run_command_mode(args):
                 print(f"   - {code}")
         
         if not added_codes and not failed_codes:
-            print("\n⚠️  처리된 항목이 없습니다.")
+            print("\n⚠️ 처리된 항목이 없습니다.")
         
         print("\n" + "="*60)
         print("\n✅ 모든 작업이 완료되었습니다!")
         
     except KeyboardInterrupt:
-        print("\n\n⚠️  사용자에 의해 중단되었습니다.")
+        print("\n\n⚠️ 사용자에 의해 중단되었습니다.")
         sys.exit(0)
     except Exception as e:
         print(f"\n❌ 예상치 못한 오류 발생:")
